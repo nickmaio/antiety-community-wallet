@@ -150,8 +150,8 @@ test('the funding step shows the separate Ethereum gas address and refreshes its
   const f=accountFixture({gas:0n}),ui=await mount(t,f.controller),clipboard=[]
   Object.defineProperty(ui.dom.window.navigator,'clipboard',{value:{writeText:async value=>clipboard.push(value)}})
   await ui.click('Receiving account 144›')
-  assert.equal(ui.button('Withdraw'),undefined)
-  await ui.click('View funding address')
+  assert.match(ui.document.body.textContent,/To withdraw, add ETH to the separate recovery gas address/)
+  await ui.click('Withdraw')
   assert.equal(ui.title(),'Add ETH for network fees')
   assert.equal(ui.document.querySelector('.reference code').textContent,recoveryOwner)
   await ui.click('Copy')
@@ -217,8 +217,8 @@ test('an expired USDT review refreshes the same payment and requires explicit ap
 test('an inactive account needs activation before withdrawal',async t=>{
   const f=accountFixture({deployed:false}),ui=await mount(t,f.controller)
   await ui.click('Receiving account 144›')
-  assert.equal(ui.button('Withdraw'),undefined)
-  await ui.click('Review activation')
+  assert.match(ui.document.body.textContent,/To withdraw, first activate this receiving account/)
+  await ui.click('Withdraw')
   assert.equal(ui.title(),'Review Activation')
   assert.equal(f.calls.at(-1)[1].action,'deploy')
 })

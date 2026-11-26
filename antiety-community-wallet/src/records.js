@@ -1,5 +1,5 @@
-import {recoveryIsUnresolved} from '../../shared/wallet/recoveryRecord.js'
-export {recoveryIsTerminal} from '../../shared/wallet/recoveryRecord.js'
+import {recoveryIsUnresolved} from '../shared/wallet/recoveryRecord.js'
+export {recoveryIsTerminal} from '../shared/wallet/recoveryRecord.js'
 
 export function hasRecoveryEvidence(record){
   return !!(record?.transactionHash || record?.plan?.replacesTransactionHash)

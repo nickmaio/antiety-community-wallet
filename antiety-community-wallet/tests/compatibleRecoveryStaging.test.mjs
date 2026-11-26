@@ -19,7 +19,7 @@ test('staging retains approved origins and the audited proof and drops retired p
   await put(source,'public/wallet-recovery-sepolia.zip','legacy archive')
   await put(source,'public/browser-wallet-handoff.html','legacy handoff')
   for(const name of ['assetlinks.json','assetlinks.antiety-development.json','apple-app-site-association'])await put(source,'public/.well-known/'+name,'{}')
-  const cryptoHash=hash(await readFile(new URL('../../shared/wallet/generated/walletGenerationCrypto.js',import.meta.url)))
+  const cryptoHash=hash(await readFile(new URL('../shared/wallet/generated/walletGenerationCrypto.js',import.meta.url)))
   const metadata={network:'Ethereum mainnet',chainIds:[1],sourceCryptoSha256:cryptoHash,slotCount:65536,antietyBackendRequired:false,antietyLoginIncluded:false}
   const recoveryFiles={}
   recoveryFiles['index.html']=await put(recovery,'index.html','new root')

@@ -1,7 +1,7 @@
 import {writeFile} from 'node:fs/promises'
 import {resolve} from 'node:path'
-import {createMainnetGenerationProfile} from '../../shared/wallet/generated/walletGenerationCrypto.js'
-import {createGenerationRecoveryCodec} from '../../shared/wallet/generation/recovery.js'
+import {createMainnetGenerationProfile} from '../shared/wallet/generated/walletGenerationCrypto.js'
+import {createGenerationRecoveryCodec} from '../shared/wallet/generation/recovery.js'
 
 // Public fixture: never fund or use as an actual wallet. No network requests.
 if(!process.argv[2])throw Error('NEW_OUTPUT_FILE_REQUIRED')

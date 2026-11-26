@@ -1,7 +1,7 @@
 import * as ethers from 'ethers'
-import {createRecoveryExecution,requireRecoveryTest} from '../../shared/wallet/recoveryExecution.js'
-import {createRecoveryRecordCodec} from '../../shared/wallet/recoveryRecord.js'
-import {createMainnetGenerationProfile} from '../../shared/wallet/generated/walletGenerationCrypto.js'
+import {createRecoveryExecution,requireRecoveryTest} from '../shared/wallet/recoveryExecution.js'
+import {createRecoveryRecordCodec} from '../shared/wallet/recoveryRecord.js'
+import {createMainnetGenerationProfile} from '../shared/wallet/generated/walletGenerationCrypto.js'
 
 export const generationProfile=createMainnetGenerationProfile()
 const factory=new ethers.Interface(['function createProxyWithNonce(address,bytes,uint256)'])

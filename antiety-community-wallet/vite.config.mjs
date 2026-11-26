@@ -10,6 +10,6 @@ export default defineConfig({
   envPrefix: 'RECOVERY_PUBLIC_UNUSED_',
   plugins: [react()],
   resolve: { alias: { ethers: fileURLToPath(new URL('./node_modules/ethers/lib.esm/index.js', import.meta.url)) } },
-  server: { fs: { allow: [fileURLToPath(new URL('.', import.meta.url)), fileURLToPath(new URL('../shared/', import.meta.url))] } },
+  server: { fs: { allow: [fileURLToPath(new URL('.', import.meta.url))] } },
   build: { outDir: 'dist-wallet-recovery', emptyOutDir: true, sourcemap: false },
 })

@@ -28,7 +28,7 @@ To start, select your recovery file, enter the passphrase, and choose **Unlock F
 
 ## Build from source
 
-Install Node.js 24. From the repository root, run:
+Install Node.js 24 and clone or download this repository. The `antiety-community-wallet` folder contains all source files needed to build the wallet and can also be copied on its own. From the repository root, run:
 
 ```sh
 cd antiety-community-wallet

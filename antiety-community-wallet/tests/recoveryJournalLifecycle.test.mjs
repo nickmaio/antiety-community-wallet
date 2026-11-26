@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {IDBFactory,forceCloseDatabase} from 'fake-indexeddb'
 import {createRecoveryJournal} from '../src/journal.js'
-import {submitRecoveryAttempt} from '../../shared/wallet/recoverySubmission.js'
+import {submitRecoveryAttempt} from '../shared/wallet/recoverySubmission.js'
 
 const address='0x'+'1'.repeat(40),reviewHash='0x'+'2'.repeat(64)
 const initial={version:1,descriptor:{safeAddress:address},plan:{reviewHash},status:'PREPARED'}

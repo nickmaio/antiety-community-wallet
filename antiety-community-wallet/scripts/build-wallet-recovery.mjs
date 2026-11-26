@@ -14,7 +14,7 @@ const out = args.length ? resolve(args[1]) : join(root, 'dist-wallet-recovery')
 if(args.length && await lstat(out).catch(error=>{if(error.code==='ENOENT')return null;throw error})) {
   throw Error('Explicit recovery output already exists; retain it and choose a new directory')
 }
-const workspace=fileURLToPath(new URL('../../',import.meta.url)),rendered=new Set()
+const workspace=root,rendered=new Set()
 const cryptoPath=join(workspace,'shared/wallet/generated/walletGenerationCrypto.js')
 const cryptoMetadata=JSON.parse(await readFile(join(workspace,'shared/wallet/generated/walletGenerationCrypto.build.json'),'utf8'))
 const cryptoSha256=createHash('sha256').update(await readFile(cryptoPath)).digest('hex')

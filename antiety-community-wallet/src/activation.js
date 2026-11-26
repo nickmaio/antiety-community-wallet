@@ -1,5 +1,5 @@
 import {Interface} from 'ethers'
-import {requireRecoveryTest as require} from '../../shared/wallet/recoveryExecution.js'
+import {requireRecoveryTest as require} from '../shared/wallet/recoveryExecution.js'
 
 const factory=new Interface(['function createProxyWithNonce(address,bytes,uint256) returns(address)'])
 const quantity=value=>typeof value==='string'&&/^0x(?:0|[1-9a-f][0-9a-f]{0,15})$/i.test(value)

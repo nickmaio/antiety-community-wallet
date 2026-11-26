@@ -2,7 +2,7 @@ import {readFile,writeFile} from 'node:fs/promises'
 import {resolve,join} from 'node:path'
 import {createHash} from 'node:crypto'
 import assert from 'node:assert/strict'
-import {ORIGIN_PROOF_CSP} from '../../shared/wallet/originProofHostingPolicy.js'
+import {ORIGIN_PROOF_CSP} from '../shared/wallet/originProofHostingPolicy.js'
 import {recoveryBrandContentType,recoveryHostingHeaders} from '../hosting/policy.js'
 
 const args=process.argv.slice(2)

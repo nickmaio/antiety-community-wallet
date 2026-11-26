@@ -266,9 +266,9 @@ export default function GenerationRecovery({ controller, initialSources, connect
   const available = balance == null ? null : formatUnits(balance, assetKind === 'erc20' ? 6 : 18)
   const accountAction = () => {
     if (!chain) return <button className="primary" disabled={!!busy} onClick={checkBalance}>Check balances</button>
-    if (chain.recoveryBalance === 0n) return <button className="primary" disabled={!!busy} onClick={() => { setFundingFrom('account'); go('funding') }}>View funding address</button>
+    if (chain.recoveryBalance === 0n) return <button className="primary" disabled={!!busy} onClick={() => { setFundingFrom('account'); go('funding') }}>Withdraw</button>
     if (!unlocked) return <button className="primary" disabled={!!busy} onClick={() => askUnlock('account')}>Unlock account</button>
-    if (!chain.deployed) return <button className="primary" disabled={!!busy} onClick={() => prepare('deploy')}>Review activation</button>
+    if (!chain.deployed) return <button className="primary" disabled={!!busy} onClick={() => prepare('deploy')}>Withdraw</button>
     return <button className="primary" disabled={!!busy} onClick={() => go('withdraw')}>Withdraw</button>
   }
 
@@ -375,8 +375,8 @@ export default function GenerationRecovery({ controller, initialSources, connect
             <RecoveryReference key={record.descriptor.safeAddress} value={record.descriptor.safeAddress} label="receiving account address" compact />
             {chain && <>
               <Funds eth={chain.safeBalance} usdt={chain.tokenBalance} />
-              {chain.recoveryBalance === 0n ? <p className="notice">Add ETH to the recovery gas address to pay this account’s network fees.</p> :
-                !chain.deployed && <p className="notice">Activate this receiving account on Ethereum before withdrawing.</p>}
+              {chain.recoveryBalance === 0n ? <p className="notice">To withdraw, add ETH to the separate recovery gas address to pay network fees. Select Withdraw to view that address.</p> :
+                !chain.deployed && <p className="notice">To withdraw, first activate this receiving account on Ethereum. Select Withdraw to review activation.</p>}
             </>}
             {!problem && accountAction()}
             {terminal && <button className="text-button compact-action" disabled={!!busy} onClick={() => go('transaction')}>View last transaction</button>}

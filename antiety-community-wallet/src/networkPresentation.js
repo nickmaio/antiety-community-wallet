@@ -1,5 +1,5 @@
 import {formatUnits} from 'ethers'
-import {resolveWalletAsset,WALLET_ASSETS} from '../../shared/wallet/assets.js'
+import {resolveWalletAsset,WALLET_ASSETS} from '../shared/wallet/assets.js'
 
 export function recoveryNetwork(chainId=1){
   if(chainId!==1)throw new Error('WRONG_NETWORK')

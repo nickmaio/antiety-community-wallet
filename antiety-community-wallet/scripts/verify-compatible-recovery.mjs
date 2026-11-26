@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto'
 import {join,resolve,sep} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import assert from 'node:assert/strict'
-import {ORIGIN_PROOF_CSP} from '../../shared/wallet/originProofHostingPolicy.js'
+import {ORIGIN_PROOF_CSP} from '../shared/wallet/originProofHostingPolicy.js'
 import {recoveryBrandContentType,recoveryHostingHeaders} from '../hosting/policy.js'
 import {verifyRecoveryPublicBaseline} from './lib/recovery-public-baseline.mjs'
 

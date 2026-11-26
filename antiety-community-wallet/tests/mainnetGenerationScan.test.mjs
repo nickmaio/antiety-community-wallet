@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {IDBFactory,IDBKeyRange} from 'fake-indexeddb'
-import {createMainnetGenerationProfile} from '../../shared/wallet/generated/walletGenerationCrypto.js'
+import {createMainnetGenerationProfile} from '../shared/wallet/generated/walletGenerationCrypto.js'
 import {discoverGenerationAccounts} from '../src/generationDiscovery.js'
 import {createGenerationPagedScanJournal} from '../src/generationPagedScanJournal.js'
 

@@ -33,7 +33,7 @@ export async function stageCompatibleRecovery({source,proof,qualification,out}){
     if(['index.html','README.md','RECOVERY-BUILD.json'].includes(name)||/^assets\/[A-Za-z0-9_-]+\.(?:js|css)$/.test(name)||recoveryBrandContentType('/'+name))add(name,bytes)
   }
   const metadata=JSON.parse(publicFiles['RECOVERY-BUILD.json'])
-  if(metadata.sourceCryptoSha256!==hash(await readFile(join(project,'../shared/wallet/generated/walletGenerationCrypto.js')))||metadata.slotCount!==65536||metadata.antietyBackendRequired!==false)throw Error('Recovery qualification is stale')
+  if(metadata.sourceCryptoSha256!==hash(await readFile(join(project,'shared/wallet/generated/walletGenerationCrypto.js')))||metadata.slotCount!==65536||metadata.antietyBackendRequired!==false)throw Error('Recovery qualification is stale')
   if(metadata.network!=='Ethereum mainnet'||packageManifest.network!==metadata.network||
     JSON.stringify(metadata.chainIds)!=='[1]'||JSON.stringify(packageManifest.chainIds)!=='[1]')throw Error('Unexpected recovery network')
   const configBytes=await bytesUnder(source,'wrangler.jsonc'),config=JSON.parse(configBytes)

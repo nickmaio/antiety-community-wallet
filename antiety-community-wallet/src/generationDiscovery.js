@@ -1,6 +1,6 @@
 import {AbiCoder,Interface,concat,keccak256,toUtf8Bytes} from 'ethers'
-import {MAINNET_GENERATION_PINS} from '../../shared/wallet/mainnetGenerationPins.js'
-import {mainnetInventorySimulation} from '../../shared/wallet/generation/generated/mainnetInventorySimulation.js'
+import {MAINNET_GENERATION_PINS} from '../shared/wallet/mainnetGenerationPins.js'
+import {mainnetInventorySimulation} from '../shared/wallet/generation/generated/mainnetInventorySimulation.js'
 import {validateRecoveryRpcUrls} from './rpc.js'
 import {generationProfile as profile} from './generationExecution.js'
 import {normalizeRecoveryCooldown} from './connectionSettings.js'

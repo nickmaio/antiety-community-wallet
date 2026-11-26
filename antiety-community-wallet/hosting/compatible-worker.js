@@ -1,7 +1,7 @@
 import recovery from './worker.js'
 import {recoveryHostingHeaders} from './policy.js'
-import {WALLET_APP_ORIGIN,WALLET_PREVIEW_ORIGIN} from '../../shared/wallet/browserOrigins.js'
-import {originProofHeaders} from '../../shared/wallet/originProofHostingPolicy.js'
+import {WALLET_APP_ORIGIN,WALLET_PREVIEW_ORIGIN} from '../shared/wallet/browserOrigins.js'
+import {originProofHeaders} from '../shared/wallet/originProofHostingPolicy.js'
 
 export const relatedOriginsDocument=JSON.stringify({origins:[WALLET_PREVIEW_ORIGIN,WALLET_APP_ORIGIN]})+'\n'
 

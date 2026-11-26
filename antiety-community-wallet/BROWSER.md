@@ -16,7 +16,7 @@ Use your encrypted Antiety multi-account recovery file and its original passphra
 
 ### Build from source
 
-From the repository's `antiety-community-wallet` directory, run `npm ci` and then `npm run build`. The build uses the repository's sibling `shared/` directory for wallet libraries and the verified crypto bundle. The package is written to `dist-wallet-recovery/`. Run `npm run preview` to open the built wallet locally, `npm test` to run its tests, or publish the static files using the instructions above.
+From the repository's `antiety-community-wallet` directory, run `npm ci` and then `npm run build`. The build uses the wallet's included `shared/` directory for wallet libraries and the verified crypto bundle. The package is written to `dist-wallet-recovery/`. Run `npm run preview` to open the built wallet locally, `npm test` to run its tests, or publish the static files using the instructions above.
 
 ## Recover funds
 

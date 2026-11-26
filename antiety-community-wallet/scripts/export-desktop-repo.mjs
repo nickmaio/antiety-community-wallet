@@ -44,7 +44,7 @@ for (const name of [
     'generated/walletGenerationCrypto.build.json', 'generation/profile.js', 'generation/recovery.js',
     'generation/generated/mainnetInventorySimulation.js'].map(name => 'shared/wallet/' + name),
 ]) {
-  include(name)
+  files.set(root + name, join(wallet, name))
 }
 include(root + 'desktop/git-attributes', '.gitattributes')
 for (const name of ['README.md', '.github/workflows/desktop.yml']) {

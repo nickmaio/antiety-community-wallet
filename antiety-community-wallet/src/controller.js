@@ -1,5 +1,5 @@
-import { recoveryIsTerminal, recoveryIsUnresolved } from '../../shared/wallet/recoveryRecord.js'
-import { submitRecoveryAttempt } from '../../shared/wallet/recoverySubmission.js'
+import { recoveryIsTerminal, recoveryIsUnresolved } from '../shared/wallet/recoveryRecord.js'
+import { submitRecoveryAttempt } from '../shared/wallet/recoverySubmission.js'
 import {estimateRecoveryActivation,verifyRecoveryActivation} from './activation.js'
 
 const archive = record => ({ ...record, history: undefined })

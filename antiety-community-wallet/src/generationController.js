@@ -1,5 +1,5 @@
 import {Interface,hexlify,getAddress,keccak256} from 'ethers'
-import {createGenerationRecoveryCodec} from '../../shared/wallet/generation/recovery.js'
+import {createGenerationRecoveryCodec} from '../shared/wallet/generation/recovery.js'
 import {createGenerationRecoveryExecution} from './generationExecution.js'
 import {createGenerationRecoveryReader,discoverGenerationAccounts} from './generationDiscovery.js'
 import {createGenerationPagedScanJournal} from './generationPagedScanJournal.js'
@@ -7,7 +7,7 @@ import {createRecoveryController} from './controller.js'
 import {createRecoveryJournal} from './journal.js'
 import {validateRecoveryRpcUrls} from './rpc.js'
 import {normalizeRecoveryCooldown,DEFAULT_RECOVERY_COOLDOWN_MS} from './connectionSettings.js'
-import {createRecoveryRpcTransport} from '../../shared/wallet/recoveryRpc.js'
+import {createRecoveryRpcTransport} from '../shared/wallet/recoveryRpc.js'
 
 const fail=code=>{throw new Error('GENERATION_RECOVERY_'+code)}
 const entry=new Interface(['function balanceOf(address) view returns(uint256)'])
