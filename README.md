@@ -24,7 +24,7 @@ Windows installers are unsigned. macOS installers use ad hoc signing and lack Ap
 - **Review and withdraw.** See balances, choose a destination and amount, and review network fees before approving a withdrawal. The wallet guides you through funding ETH for network fees and activating a receiving account when required. It checks on-chain data against two independent RPC providers, which you can change in **Connection Settings**.
 - **Pick up where you left off.** The wallet saves search progress and transaction status locally. Reopen the same desktop installation or the same website in the same browser profile to resume. The browser and desktop versions keep separate records, and clearing site data removes the browser copy.
 
-To start, select your recovery file, enter the passphrase, and choose **Unlock Funds**. Keep the original file and passphrase for use on another device or installation.
+To start, select your recovery file, enter the passphrase, and choose **Find funds**. Keep the original file and passphrase for use on another device or installation.
 
 ## Build from source
 

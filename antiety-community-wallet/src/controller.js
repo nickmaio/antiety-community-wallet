@@ -11,15 +11,13 @@ export function createRecoveryController({ journal, rpcFactory, execution, impor
   const {assertRecoveryDescriptor,assertRecoveryPlan,assertRecoveryReplacement,descriptorDigest,prepareRecoveryPlan,
     prepareRecoveryReplacement,recoveryAttemptCandidates,recoverySafeHash,recoverySafeHashCall,requireRecoveryTest,
     safeInterface,verifyRecoveryReceipts}=execution
-  let secret = null, descriptor = null, rpc = null, epoch = 0, unlockedAt = 0
-  let timer = null
+  let secret = null, descriptor = null, rpc = null, epoch = 0
   const lock = () => {
     if (secret instanceof Uint8Array) secret.fill(0)
-    epoch++; secret = null; unlockedAt = 0
-    clearTimeout(timer); timer = null
+    epoch++; secret = null
   }
   const checkSession = token => {
-    requireRecoveryTest(token === epoch && !!secret && now() - unlockedAt < 300000, 'RECOVERY_SESSION_LOCKED')
+    requireRecoveryTest(token === epoch && !!secret, 'RECOVERY_SESSION_LOCKED')
   }
   const setRpc = urls => { rpc = rpcFactory(urls) }
   const account = () => { requireRecoveryTest(descriptor, 'RECOVERY_FILE_REQUIRED'); return descriptor }
@@ -43,8 +41,6 @@ export function createRecoveryController({ journal, rpcFactory, execution, impor
     })
     requireRecoveryTest(token === epoch, 'RECOVERY_SESSION_LOCKED')
     descriptor = nextDescriptor; secret = restored.privateKey; restored.privateKey = null
-    unlockedAt = now(); timer = setTimeout(lock, 300000)
-    timer.unref?.()
     return descriptor
     } finally {
       if (restored.privateKey instanceof Uint8Array) restored.privateKey.fill(0)
@@ -60,6 +56,29 @@ export function createRecoveryController({ journal, rpcFactory, execution, impor
   }
   const read = () => journal.read(account().safeAddress)
   const check = options => network().state(account(),options)
+  async function estimateWithdrawal({recipient, amount, asset}) {
+    const token = epoch; checkSession(token)
+    const currentDescriptor = account(), source = network()
+    const state = await source.state(currentDescriptor, {asset, recipient: recipient?.trim()})
+    checkSession(token)
+    let activationFee = 0n
+    if (!state.deployed) {
+      const deploymentGasLimit = await estimateRecoveryActivation({rpc: source, execution, descriptor: currentDescriptor, state, fundingEstimate: true})
+      checkSession(token)
+      const deployment = prepareRecoveryPlan({descriptor: currentDescriptor,
+        state: {...state, deploymentGasLimit, recoveryBalance: 10n ** 18n}, action: 'deploy', now: now()})
+      activationFee = BigInt(deployment.maximumFeeAtomic)
+    }
+    // This provisional plan validates the requested payment and uses the same
+    // fee limits as a real review. It is never saved, signed or submitted.
+    const withdrawal = prepareRecoveryPlan({descriptor: currentDescriptor,
+      state: {...state, deployed: true, safeNonce: state.safeNonce ?? 0n, recoveryBalance: 10n ** 18n},
+      action: 'withdraw', recipient: recipient?.trim(), amount: amount?.trim(), asset, now: now()})
+    const total = activationFee + BigInt(withdrawal.maximumFeeAtomic)
+    return {activationFee, withdrawalFee: BigInt(withdrawal.maximumFeeAtomic),
+      recoveryBalance: state.recoveryBalance, shortfall: total > state.recoveryBalance ? total - state.recoveryBalance : 0n,
+      requiresActivation: !state.deployed}
+  }
   async function prepare({ action = 'withdraw', recipient, amount, asset,replacement = false } = {}) {
     if (typeof recipient === 'string') recipient = recipient.trim()
     if (typeof amount === 'string') amount = amount.trim()
@@ -99,8 +118,7 @@ export function createRecoveryController({ journal, rpcFactory, execution, impor
     requireRecoveryTest(approved === true, 'EXPLICIT_APPROVAL_REQUIRED')
     const token = epoch; checkSession(token)
     const currentDescriptor = account(), source = network()
-    try {
-      return await journal.withRecord(currentDescriptor.safeAddress, async ({ record, save }) => {
+    return journal.withRecord(currentDescriptor.safeAddress, async ({ record, save }) => {
         requireRecoveryTest(record?.status === 'PREPARED', 'RECOVERY_ALREADY_STARTED_OR_REVIEW_CHANGED')
         const state = await source.state(currentDescriptor,record.plan.asset===undefined?undefined:{asset:record.plan.asset,recipient:record.plan.recipient??undefined})
         checkSession(token)
@@ -127,7 +145,6 @@ export function createRecoveryController({ journal, rpcFactory, execution, impor
             return source.broadcastOnce(raw, record.plan.broadcastSource === 'secondary' ? 1 : 0)
           } })
       })
-    } finally { lock() }
   }
   async function cancelReview() {
     return journal.withRecord(account().safeAddress, async ({ record, save }) => {
@@ -164,6 +181,6 @@ export function createRecoveryController({ journal, rpcFactory, execution, impor
       await save(next); return next
     })
   }
-  return { setRpc, unlock, lock, openSaved, read, check, prepare, submit, reconcile, cancelReview,
-    list: journal.list, isUnlocked: () => !!secret && now() - unlockedAt < 300000 }
+  return { setRpc, unlock, lock, openSaved, read, check, estimateWithdrawal, prepare, submit, reconcile, cancelReview,
+    list: journal.list, isUnlocked: () => !!secret }
 }

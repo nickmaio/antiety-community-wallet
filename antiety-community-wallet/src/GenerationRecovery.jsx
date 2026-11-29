@@ -13,10 +13,16 @@ import { useRecoveryConnections } from './useRecoveryConnections.js'
 
 const titles = {
   open: 'Recover Your Antiety Assets', search: 'Find Assets', account: 'Receiving Account', withdraw: 'Withdraw',
-  unlock: 'Unlock Wallet', settings: 'Connection Settings', funding: 'Add ETH for network fees'
+  unlock: 'Use Recovery File', settings: 'Connection Settings', funding: 'Withdrawal network fee'
 }
 const actionTitles = { withdraw: 'Review Withdrawal', deploy: 'Review Activation', 'return-gas': 'Review fee reserve return' }
 const connectionProblem = code => /^(?:RPC_|GENERATION_RECOVERY_RPC_|TWO_RPC_SOURCES_REQUIRED|WRONG_NETWORK|RECOVERY_CONNECTION_|RECOVERY_COOLDOWN_INVALID)/.test(code ?? '')
+
+function RecoveryFormSection({ collapsed, children }) {
+  if (!collapsed) return <div className="recovery-form-disclosure">{children}</div>
+  return <details className="recovery-form-disclosure"><summary>Recover More Antiety Assets</summary>{children}</details>
+}
+RecoveryFormSection.propTypes = { collapsed: PropTypes.bool.isRequired, children: PropTypes.node }
 
 export default function GenerationRecovery({ controller, initialSources, connectionSettings }) {
   const chainId = controller.chainId ?? 1, network = recoveryNetwork(chainId), slotCount = controller.slotCount ?? 65536
@@ -29,6 +35,8 @@ export default function GenerationRecovery({ controller, initialSources, connect
   const [inventory, setInventory] = useState(null), [record, setRecord] = useState(null), [chain, setChain] = useState(null)
   const [file, setFile] = useState(null), [phrase, setPhrase] = useState(''), [revealed, setRevealed] = useState(false)
   const [busy, setBusy] = useState(''), [problem, setProblem] = useState(null), [saved, setSaved] = useState([])
+  const [savedBalances, setSavedBalances] = useState({}), [fundingEstimate, setFundingEstimate] = useState(null)
+  const [showFeeHelp, setShowFeeHelp] = useState(false)
   const [progress, setProgress] = useState(null), [unlocked, setUnlocked] = useState(controller.isUnlocked()), [approved, setApproved] = useState(false)
   const [opening, setOpening] = useState(() => !controller.isUnlocked())
   const [assetKind, setAssetKind] = useState('native'), [recipient, setRecipient] = useState(''), [amount, setAmount] = useState('')
@@ -47,9 +55,6 @@ export default function GenerationRecovery({ controller, initialSources, connect
     setPhrase(''); setFile(null); setRevealed(false)
     if (fileInput.current) fileInput.current.value = ''
   }
-  function lock() {
-    controller.lock(); clearInputs(); setUnlocked(false); setApproved(false)
-  }
   function go(next) {
     setView(next); setProblem(null); setApproved(false)
   }
@@ -62,10 +67,10 @@ export default function GenerationRecovery({ controller, initialSources, connect
     setUnlockNext(next); go('unlock')
   }
   function resetPayment(kind = 'native') {
-    setAssetKind(kind); setRecipient(''); setAmount('')
+    setAssetKind(kind); setRecipient(''); setAmount(''); setFundingEstimate(null)
   }
   function openWallet() {
-    lock(); setRecord(null); setChain(null); setInventory(null); setDirect(false); resetPayment(); go('open')
+    clearInputs(); setApproved(false); setRecord(null); setChain(null); setInventory(null); setDirect(false); resetPayment(); go('open')
   }
   async function perform(label, task, { retry, gasFrom, readAfterFailure = false } = {}) {
     if (gate.current) return
@@ -78,11 +83,17 @@ export default function GenerationRecovery({ controller, initialSources, connect
         }
         const code = cause?.code ?? cause?.message
         if (gasFrom && code === 'RECOVERY_OWNER_NEEDS_GAS') {
+          let latest = null
+          if (gasFrom === 'withdraw') {
+            try { latest = await controller.estimateWithdrawal({ recipient, amount, asset: selectedAsset }) } catch { /* The funding amount must be rechecked. */ }
+          }
+          setFundingEstimate(latest)
           setFundingFrom(gasFrom); setView('funding')
         } else {
           const connection = connectionProblem(code)
           const retryAction = retry ?? (connection && stage.current === 'wallet scan' ? () => findFunds() : undefined)
-          setProblem({ message: recoveryErrorText(cause, stage.current, chainId), connection, retry: connection ? retryAction : undefined })
+          const usingDefaults = currentConnections.current.draft.sources.every((source, index) => source.trim() === initialSources[index])
+          setProblem({ message: connection ? (usingDefaults ? 'You are using public web3 RPC endpoints. Please open connection settings to set up new endpoints.' : 'A web3 RPC endpoint could not be reached. Please open connection settings to check your endpoints.') : recoveryErrorText(cause, stage.current, chainId), connection, retry: connection ? retryAction : undefined })
         }
       }
     } finally { gate.current = false; setBusy(''); setUnlocked(controller.isUnlocked()) }
@@ -107,9 +118,11 @@ export default function GenerationRecovery({ controller, initialSources, connect
     setProgress({ scannedSlots: 0, totalSlots: slotCount })
     try {
       setInventory(await controller.discover(setProgress, { guided: !exhaustive, estimate: senderEstimate, ...options }))
+      await refreshSaved()
     } catch (cause) {
       const partial = controller.inventory()
       if (partial) setInventory(partial)
+      await refreshSaved()
       throw cause
     } finally { setProgress(null) }
   }
@@ -161,14 +174,14 @@ export default function GenerationRecovery({ controller, initialSources, connect
     }, { retry: () => select(slot) })
   }
   async function openSaved(row, { automatic = false } = {}) {
-    lock(); stage.current = 'saved records'
+    stage.current = 'saved records'
     const next = await controller.openSaved(row.descriptor.safeAddress)
     setInventory(null); setRecord(next); setChain(null); setOpening(false); resetPayment(next.plan?.asset?.kind ?? 'native')
-    go(next.plan ? 'transaction' : 'account')
+    go(next.plan && !recoveryIsTerminal(next) ? 'transaction' : 'account')
     if (hasRecoveryEvidence(next) && !recoveryIsTerminal(next)) {
       setBusy('Checking saved transaction…')
       await reconcile({ persist: !automatic })
-    } else if (!next.plan && !automatic) {
+    } else if ((!next.plan || recoveryIsTerminal(next)) && !automatic) {
       configure(); await checkAccount()
     }
   }
@@ -191,6 +204,23 @@ export default function GenerationRecovery({ controller, initialSources, connect
       go('transaction'); await refreshSaved()
     }, { retry: () => prepare(action, replacement), gasFrom: view })
   }
+  function reviewWithdrawal() {
+    return perform('Checking withdrawal network fees…', async () => {
+      configure()
+      const estimate = await controller.estimateWithdrawal({ recipient, amount, asset: selectedAsset })
+      setFundingEstimate(estimate)
+      if (estimate.shortfall > 0n) { setFundingFrom('withdraw'); go('funding'); return }
+      const action = estimate.requiresActivation ? 'deploy' : 'withdraw'
+      setRecord(await controller.prepare({ action, recipient, amount, asset: action === 'deploy' ? recoverySelectedAsset(chainId) : selectedAsset }))
+      go('transaction'); await refreshSaved()
+    }, { retry: reviewWithdrawal })
+  }
+  function refreshFunding() {
+    return perform('Checking withdrawal network fees…', async () => {
+      configure(); await checkAccount()
+      setFundingEstimate(await controller.estimateWithdrawal({ recipient, amount, asset: selectedAsset }))
+    }, { retry: refreshFunding })
+  }
   function refreshReview() {
     return perform('Refreshing network fee…', async () => {
       configure()
@@ -202,7 +232,7 @@ export default function GenerationRecovery({ controller, initialSources, connect
     return perform('Signing and submitting…', async () => {
       configure()
       try { setRecord(await controller.submit(record.plan.reviewHash, approval)) }
-      finally { lock(); setChain(null); setInventory(value => value ? { ...value, lastKnown: true } : value) }
+      finally { setChain(null); setInventory(value => value ? { ...value, lastKnown: true } : value) }
       await refreshSaved()
     }, { gasFrom: 'transaction', readAfterFailure: true })
   }
@@ -231,21 +261,41 @@ export default function GenerationRecovery({ controller, initialSources, connect
     let active = true
     if (controller.isUnlocked()) findFunds()
     else readSaved(() => active)
-    const hidden = () => { if (document.hidden) { epoch.current++; lock() } }
-    document.addEventListener('visibilitychange', hidden)
     const timer = setInterval(() => { setClock(Date.now()); setUnlocked(controller.isUnlocked()) }, 1000)
-    return () => { active = false; epoch.current++; controller.lock(); clearInterval(timer); document.removeEventListener('visibilitychange', hidden) }
+    return () => { active = false; epoch.current++; controller.lock(); clearInterval(timer) }
     // Each controller starts one recovery session.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [controller])
   useEffect(() => { heading.current?.focus() }, [view])
+  useEffect(() => {
+    if (view !== 'open' || !saved.length || !controller.savedBalance) return
+    let active = true
+    setSavedBalances({})
+    try { configure({ persist: false }) } catch { return }
+    async function loadBalances() {
+      for (const row of saved) {
+        if (!active) return
+        const address = row.descriptor.safeAddress
+        try {
+          const balance = await controller.savedBalance(row)
+          if (active) setSavedBalances(current => ({ ...current, [address]: balance }))
+        } catch {
+          if (active) setSavedBalances(current => ({ ...current, [address]: false }))
+        }
+      }
+    }
+    loadBalances()
+    return () => { active = false }
+    // Load each saved account without unlocking or changing the selected account.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [saved, view])
 
   const plan = record?.plan, terminal = recoveryIsTerminal(record), review = record?.status === 'PREPARED'
   const expired = review && clock >= plan.expiresAt
   const reference = record?.resolvedByTransactionHash || record?.transactionHash || plan?.replacesTransactionHash
   const canReplace = !!record?.rawTransaction && ['SIGNED', 'UNKNOWN', 'ATTEMPTED', 'SUBMITTED'].includes(record.status)
   const interruptedUnsigned = record?.status === 'SIGNING' && !record.rawTransaction && !plan?.replacesTransactionHash
-  const title = view === 'transaction' ? (review ? actionTitles[plan.action] : statusText[record.status]) : titles[view]
+  const title = view === 'transaction' ? (review ? actionTitles[plan.action] : statusText[record.status]) : view === 'open' && saved.length ? 'Saved receiving accounts' : titles[view]
   const backToSearch = () => { setRecord(null); setChain(null); go('search') }
   const goBack = {
     search: openWallet,
@@ -266,10 +316,10 @@ export default function GenerationRecovery({ controller, initialSources, connect
   const available = balance == null ? null : formatUnits(balance, assetKind === 'erc20' ? 6 : 18)
   const accountAction = () => {
     if (!chain) return <button className="primary" disabled={!!busy} onClick={checkBalance}>Check balances</button>
-    if (chain.recoveryBalance === 0n) return <button className="primary" disabled={!!busy} onClick={() => { setFundingFrom('account'); go('funding') }}>Withdraw</button>
-    if (!unlocked) return <button className="primary" disabled={!!busy} onClick={() => askUnlock('account')}>Unlock account</button>
-    if (!chain.deployed) return <button className="primary" disabled={!!busy} onClick={() => prepare('deploy')}>Withdraw</button>
-    return <button className="primary" disabled={!!busy} onClick={() => go('withdraw')}>Withdraw</button>
+    return <button className="primary full-width" disabled={!!busy || (!chain.safeBalance && !chain.tokenBalance)} onClick={() => {
+      if (!chain.safeBalance && chain.tokenBalance) setAssetKind('erc20')
+      if (unlocked) go('withdraw'); else askUnlock('withdraw')
+    }}>Withdraw</button>
   }
 
   return <main className="wallet-shell">
@@ -279,7 +329,6 @@ export default function GenerationRecovery({ controller, initialSources, connect
         <div><p className="brand">Antiety Community Wallet</p><p className="network">{network.name}</p></div>
       </div>
       <div className="header-actions">
-        {unlocked && <button className="text-button" disabled={!!busy} onClick={lock}>Lock</button>}
         {view !== 'settings' && <button type="button" className="text-button settings-button" aria-label="Settings" title="Settings"
           disabled={!!busy} onClick={openSettings}>
           <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinejoin="round">
@@ -297,86 +346,86 @@ export default function GenerationRecovery({ controller, initialSources, connect
           <h1 id="recovery-heading" ref={heading} tabIndex={-1}>{title}</h1>
           {!!busy && !progress && <div className="loading" role="status"><span className="spinner" aria-hidden="true" />{busy}</div>}
           {problem && view !== 'settings' && <div className="notice error" role="alert">
-            <p>{problem.message}</p>
-            {problem.connection && <div className="actions">
+            <p className={problem.connection ? 'connection-error-message' : undefined}>{problem.message}</p>
+            {problem.connection && <div className="actions" style={{ paddingTop: 10 }}>
               {problem.retry && <button className="primary" onClick={view === 'transaction' && !review ? checkStatus : problem.retry}>Retry</button>}
               <button className="text-button" onClick={openSettings}>Connection settings</button>
             </div>}
           </div>}
           {!opening && (view === 'open' || view === 'unlock') && <>
-            <p className="lede">{view === 'open' ? 'Use your Antiety recovery file and its passphrase to look for your digital assets' :
-              unlockNext === 'search' ? 'Use the original recovery file to continue the saved search' : 'Use the original recovery file to unlock this receiving account'}</p>
-            <form className="fields" onSubmit={event => { event.preventDefault(); perform('Unlocking recovery file…', recover) }}>
-              <label htmlFor="generation-file">Recovery file</label>
-              <input id="generation-file" ref={fileInput} type="file" accept=".json,application/json" disabled={!!busy} onChange={event => setFile(event.target.files?.[0] || null)} />
-              <label htmlFor="generation-phrase">Recovery passphrase</label>
-              <div className="secret-input">
-                <input id="generation-phrase" type={revealed ? 'text' : 'password'} value={phrase} autoComplete="off" spellCheck="false" maxLength={1024} disabled={!!busy} onChange={event => setPhrase(event.target.value)} />
-                <button type="button" className="passphrase-toggle" aria-controls="generation-phrase"
-                  aria-label={revealed ? 'Hide recovery passphrase' : 'Show recovery passphrase'} disabled={!!busy}
-                  onMouseDown={event => event.preventDefault()} onClick={() => setRevealed(value => !value)}>
-                  <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                    <path d="M2 12c2.4-4.4 5.8-7 10-7s7.6 2.6 10 7c-2.4 4.4-5.8 7-10 7s-7.6-2.6-10-7Z" />
-                    <circle cx="12" cy="12" r="3" />
-                    {revealed && <path d="m3 3 18 18" />}
-                  </svg>
+            {view === 'open' && saved.length > 0 && <ul className="account-list saved-accounts">{saved.map(row => <li key={row.descriptor.safeAddress}>
+              <div>
+                <button type="button" className="account-title" disabled={!!busy} onClick={() => openSavedAccount(row)}>
+                  Receiving account {row.descriptor.slot + 1}<span aria-hidden="true">›</span>
                 </button>
+                <RecoveryReference value={row.descriptor.safeAddress} label="receiving account address" icon />
+                {row.plan && <p className="muted">{statusText[row.status]}</p>}
+                {savedBalances[row.descriptor.safeAddress] === false ? <p className="muted">Balances unavailable</p> :
+                  savedBalances[row.descriptor.safeAddress] ? <p className="muted">{eth(savedBalances[row.descriptor.safeAddress].safeBalance)} · {savedBalances[row.descriptor.safeAddress].tokenBalance == null ? 'USDT unavailable' : formatUnits(savedBalances[row.descriptor.safeAddress].tokenBalance, 6) + ' USDT'}</p> : <p className="muted">Loading balances…</p>}
               </div>
-              {view === 'open' && <details className="disclosure" onToggle={event => { if (!event.currentTarget.open) setDirect(false) }}><summary>Search options</summary>
-                <div className="search-options">
-                  <div className="search-explanation">
-                    <strong>Why scan receiving accounts?</strong>
-                    <p>Antiety gives different payers different addresses to help keep your payments private. Each address is a receiving account. Your funds can be spread across those addresses, so recovery scans them for balances.</p>
+            </li>)}</ul>}
+            <RecoveryFormSection collapsed={view === 'open' && saved.length > 0}>
+              <p className="lede">{view === 'open' ? 'Use your Antiety recovery file and its passphrase to look for your digital assets' :
+                unlockNext === 'search' ? 'Use the original recovery file to continue the saved search' : 'Use the original recovery file to access this receiving account'}</p>
+              <form className="fields" onSubmit={event => { event.preventDefault(); perform('Opening recovery file…', recover) }}>
+                <label htmlFor="generation-file">Recovery file</label>
+                <input id="generation-file" ref={fileInput} type="file" accept=".json,application/json" disabled={!!busy} onChange={event => setFile(event.target.files?.[0] || null)} />
+                <label htmlFor="generation-phrase">Recovery passphrase</label>
+                <div className="secret-input">
+                  <input id="generation-phrase" type={revealed ? 'text' : 'password'} value={phrase} autoComplete="off" spellCheck="false" maxLength={1024} disabled={!!busy} onChange={event => setPhrase(event.target.value)} />
+                  <button type="button" className="passphrase-toggle" aria-controls="generation-phrase"
+                    aria-label={revealed ? 'Hide recovery passphrase' : 'Show recovery passphrase'} disabled={!!busy}
+                    onMouseDown={event => event.preventDefault()} onClick={() => setRevealed(value => !value)}>
+                    <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                      <path d="M2 12c2.4-4.4 5.8-7 10-7s7.6 2.6 10 7c-2.4 4.4-5.8 7-10 7s-7.6-2.6-10-7Z" />
+                      <circle cx="12" cy="12" r="3" />
+                      {revealed && <path d="m3 3 18 18" />}
+                    </svg>
+                  </button>
+                </div>
+                {view === 'open' && <details className="disclosure" onToggle={event => { if (!event.currentTarget.open) setDirect(false) }}><summary>Search options</summary>
+                  <div className="search-options">
+                    <div className="search-explanation">
+                      <strong>Why scan receiving accounts?</strong>
+                      <p>Antiety gives different payers different addresses to help keep your payments private. Each address is a receiving account. Your funds can be spread across those addresses, so recovery scans them for balances.</p>
+                    </div>
+                    <button type="button" className="secondary" disabled={!!busy} onClick={() => setDirect(value => !value)}>
+                      {direct ? 'Back to scan options' : 'Open a known receiving account'}
+                    </button>
+                    {direct ? <>
+                      <div className="field">
+                        <label htmlFor="generation-account-number">Receiving account number</label>
+                        <input id="generation-account-number" type="number" min="1" max={slotCount} step="1" value={accountNumber} disabled={!!busy} required onChange={event => setAccountNumber(event.target.value)} />
+                      </div>
+                      <div className="field">
+                        <label htmlFor="generation-account-address">Receiving account address</label>
+                        <input id="generation-account-address" value={accountAddress} disabled={!!busy} required autoComplete="off" spellCheck="false" onChange={event => setAccountAddress(event.target.value)} />
+                      </div>
+                    </> : <>
+                      <div className="field">
+                        <label htmlFor="generation-sender-estimate">Approximate number of senders (optional)</label>
+                        <input id="generation-sender-estimate" type="number" min="0" max={slotCount - 1} step="1" value={senderEstimate}
+                          aria-describedby="sender-estimate-help" disabled={!!busy} onChange={event => setSenderEstimate(event.target.value)} />
+                        <p id="sender-estimate-help" className="muted">How many people have ever sent you digital assets or purchased from you through Antiety</p>
+                      </div>
+                      <label className="checkbox"><input type="checkbox" checked={exhaustive} disabled={!!busy} onChange={event => setExhaustive(event.target.checked)} />Check all {slotCount.toLocaleString('en-US')} accounts (lengthy)</label>
+                    </>}
                   </div>
-                  <button type="button" className="secondary" disabled={!!busy} onClick={() => setDirect(value => !value)}>
-                    {direct ? 'Back to scan options' : 'Open a known receiving account'}
-                  </button>
-                  {direct ? <>
-                    <div className="field">
-                      <label htmlFor="generation-account-number">Receiving account number</label>
-                      <input id="generation-account-number" type="number" min="1" max={slotCount} step="1" value={accountNumber} disabled={!!busy} required onChange={event => setAccountNumber(event.target.value)} />
-                    </div>
-                    <div className="field">
-                      <label htmlFor="generation-account-address">Receiving account address</label>
-                      <input id="generation-account-address" value={accountAddress} disabled={!!busy} required autoComplete="off" spellCheck="false" onChange={event => setAccountAddress(event.target.value)} />
-                    </div>
-                  </> : <>
-                    <div className="field">
-                      <label htmlFor="generation-sender-estimate">Approximate number of senders (optional)</label>
-                      <input id="generation-sender-estimate" type="number" min="0" max={slotCount - 1} step="1" value={senderEstimate}
-                        aria-describedby="sender-estimate-help" disabled={!!busy} onChange={event => setSenderEstimate(event.target.value)} />
-                      <p id="sender-estimate-help" className="muted">How many people have ever sent you digital assets or purchased from you through Antiety</p>
-                    </div>
-                    <label className="checkbox"><input type="checkbox" checked={exhaustive} disabled={!!busy} onChange={event => setExhaustive(event.target.checked)} />Check all {slotCount.toLocaleString('en-US')} accounts (lengthy)</label>
-                  </>}
-                </div>
-              </details>}
-              <button type="submit" className="primary recovery-submit" disabled={!!busy || !connections.valid || !file || phrase.length < 16}>
-                {view === 'unlock' ? 'Unlock wallet' : direct ? 'Open receiving account' : 'Unlock Funds'}
-              </button>
-              {!connections.valid && <button type="button" className="text-button" onClick={openSettings}>Fix connection settings</button>}
-            </form>
-            {view === 'open' && saved.length > 0 && <details className="disclosure"><summary>Saved receiving accounts</summary>
-              <ul className="account-list">{saved.map(row => <li key={row.descriptor.safeAddress}>
-                <div>
-                  <button type="button" className="account-title" disabled={!!busy} onClick={() => openSavedAccount(row)}>
-                    Receiving account {row.descriptor.slot + 1}<span aria-hidden="true">›</span>
-                  </button>
-                  <RecoveryReference value={row.descriptor.safeAddress} label="receiving account address" compact />
-                </div>
-                <p className="muted">{row.plan ? statusText[row.status] : ''}</p>
-              </li>)}</ul>
-            </details>}
+                </details>}
+                <button type="submit" className="primary recovery-submit" disabled={!!busy || !connections.valid || !file || phrase.length < 16}>
+                  {view === 'unlock' ? 'Continue' : direct ? 'Open receiving account' : 'Find funds'}
+                </button>
+                {!connections.valid && <button type="button" className="text-button" onClick={openSettings}>Fix connection settings</button>}
+              </form>
+            </RecoveryFormSection>
           </>}
           {view === 'search' && <GenerationSearchResults inventory={inventory} progress={progress} unlocked={unlocked} busy={!!busy} pausing={pausing} retrying={!!problem?.retry}
             onPause={() => { setPausing(true); controller.pauseSearch() }} onContinue={() => findFunds()} onUnlock={() => askUnlock('search')}
             onExhaustive={() => findFunds({ guided: false })} onRestart={() => findFunds({ restart: true })} onSelect={select} />}
           {view === 'account' && record && <>
-            <RecoveryReference key={record.descriptor.safeAddress} value={record.descriptor.safeAddress} label="receiving account address" compact />
+            <RecoveryReference key={record.descriptor.safeAddress} value={record.descriptor.safeAddress} label="receiving account address" icon />
             {chain && <>
               <Funds eth={chain.safeBalance} usdt={chain.tokenBalance} />
-              {chain.recoveryBalance === 0n ? <p className="notice">To withdraw, add ETH to the separate recovery gas address to pay network fees. Select Withdraw to view that address.</p> :
-                !chain.deployed && <p className="notice">To withdraw, first activate this receiving account on Ethereum. Select Withdraw to review activation.</p>}
             </>}
             {!problem && accountAction()}
             {terminal && <button className="text-button compact-action" disabled={!!busy} onClick={() => go('transaction')}>View last transaction</button>}
@@ -384,21 +433,21 @@ export default function GenerationRecovery({ controller, initialSources, connect
               <p className="muted">ETH held in the network fee reserve</p>
               <p>{eth(chain.entryPointDeposit)}</p>
               {chain.deployed && chain.entryPointDeposit > 0n && <button className="secondary" disabled={!!busy}
-                onClick={() => unlocked ? prepare('return-gas') : askUnlock('account')}>{unlocked ? 'Return fee reserve' : 'Unlock to return fee reserve'}</button>}
+                onClick={() => unlocked ? prepare('return-gas') : askUnlock('account')}>{unlocked ? 'Return fee reserve' : 'Use recovery file to return fee reserve'}</button>}
             </details>}
           </>}
           {view === 'funding' && record && <>
-            <p className="lede">Send ETH on Ethereum Mainnet to this recovery gas address, then check its balance.</p>
-            <RecoveryReference value={record.descriptor.recoveryOwner} label="recovery gas address" />
+            <p className="lede">{fundingEstimate ? fundingEstimate.shortfall > 0n ? <>To withdraw from your Antiety smart contract outside the main app, please send at least <strong>{formatEther(fundingEstimate.shortfall)} ETH</strong> to the following recovery gas address:</> : 'The recovery gas address has enough ETH for the current estimate.' : 'Add ETH to this recovery gas address, then refresh its balance.'} <button type="button" className="fee-help-toggle" aria-label="How withdrawal network fees work" aria-expanded={showFeeHelp} onClick={() => setShowFeeHelp(value => !value)}>?</button></p>
+            {showFeeHelp && <p className="muted">Your Antiety smart contract wallet holds your assets. The recovery address sends the withdrawal directly to Ethereum and pays its network fees. {fundingEstimate?.requiresActivation && 'This account also needs an activation transaction. The estimate includes both maximum fees.'} Network fees can change, so the withdrawal fee is checked again after activation.</p>}
+            <RecoveryReference value={record.descriptor.recoveryOwner} label="recovery gas address" icon />
             {chain && <p className="muted">Recovery gas balance · {eth(chain.recoveryBalance)}</p>}
-            <button className="primary" disabled={!!busy} onClick={checkBalance}>Check balance</button>
-            {!!chain && chain.recoveryBalance > 0n && <button className="text-button compact-action" disabled={!!busy}
-              onClick={() => go(fundingFrom)}>Continue to {fundingFrom === 'withdraw' ? 'withdrawal' : fundingFrom === 'transaction' ? 'transaction' : 'account'}</button>}
+            {fundingEstimate && fundingEstimate.shortfall === 0n ? <button className="primary full-width" disabled={!!busy} onClick={reviewWithdrawal}>Continue to withdrawal</button> : <button className="primary full-width" disabled={!!busy} onClick={fundingFrom === 'withdraw' ? refreshFunding : checkBalance}>Refresh balance</button>}
+            {!fundingEstimate && chain?.recoveryBalance > 0n && <button className="text-button compact-action" disabled={!!busy} onClick={() => go(fundingFrom)}>Continue</button>}
           </>}
-          {view === 'withdraw' && chain && <form className="fields" onSubmit={event => { event.preventDefault(); prepare() }}>
+          {view === 'withdraw' && chain && <form className="fields" onSubmit={event => { event.preventDefault(); reviewWithdrawal() }}>
             <label htmlFor="generation-asset">Asset</label>
             <select id="generation-asset" value={assetKind} disabled={!!busy} onChange={event => { setAssetKind(event.target.value); setAmount('') }}>
-              <option value="native">ETH</option><option value="erc20" disabled={chain.tokenBalance == null}>USDT</option>
+              <option value="native" disabled={!chain.safeBalance}>ETH</option><option value="erc20" disabled={!chain.tokenBalance}>USDT</option>
             </select>
             <label htmlFor="generation-recipient">Destination address</label>
             <input id="generation-recipient" value={recipient} disabled={!!busy} autoComplete="off" spellCheck="false" onChange={event => setRecipient(event.target.value)} />
@@ -406,21 +455,21 @@ export default function GenerationRecovery({ controller, initialSources, connect
             <input id="generation-amount" value={amount} disabled={!!busy} inputMode="decimal" aria-describedby="available-balance" onChange={event => setAmount(event.target.value)} />
             <small className="muted" id="available-balance">{available == null ? 'Balance unavailable' : 'Available · ' + available + ' ' + currentAsset}</small>
             {unlocked ? <button className="primary" type="submit" disabled={!!busy || available == null || !recipient.trim() || !amount.trim()}>Review withdrawal</button> :
-              <button type="button" className="primary" disabled={!!busy} onClick={() => askUnlock('withdraw')}>Unlock account</button>}
+              <button type="button" className="primary" disabled={!!busy} onClick={() => askUnlock('withdraw')}>Use recovery file</button>}
           </form>}
           {view === 'transaction' && plan && <>
             {terminal ? <CompletedRecoveryReceipt record={record} /> : <>
               <dl className="facts">
                 {plan.action !== 'deploy' && <><dt>Amount</dt><dd className="transaction-amount">{recoveryPlanAmount(plan)}</dd></>}
                 <dt>{plan.action === 'deploy' ? 'Receiving account' : plan.action === 'return-gas' ? 'Return to' : 'Destination'}</dt>
-                <dd><RecoveryReference value={plan.recipient ?? record.descriptor.safeAddress} label={plan.recipient ? 'destination address' : 'receiving account address'} /></dd>
+                <dd><code>{plan.recipient ?? record.descriptor.safeAddress}</code></dd>
                 <dt>Maximum network fee</dt><dd>{eth(plan.maximumFeeAtomic)}</dd>
                 {reference && <><dt>Transaction reference</dt><dd><RecoveryReference value={reference} label="transaction reference" compact /></dd></>}
               </dl>
               {review && <>
                 {expired && <p className="notice">The fee estimate expired. Refresh it before approving.</p>}
-                {unlocked && !expired && <label className="checkbox approval"><input type="checkbox" checked={approved} onChange={event => setApproved(event.target.checked)} disabled={!!busy} />I approve this action and its maximum network fee.</label>}
-                {!unlocked ? <button className="primary" disabled={!!busy} onClick={() => askUnlock('transaction')}>Unlock to continue</button> :
+                {unlocked && !expired && <label className="checkbox approval"><input type="checkbox" checked={approved} onChange={event => setApproved(event.target.checked)} disabled={!!busy} />I approve this action and maximum network fee</label>}
+                {!unlocked ? <button className="primary" disabled={!!busy} onClick={() => askUnlock('transaction')}>Use recovery file to continue</button> :
                   expired ? <button className="primary" disabled={!!busy} onClick={refreshReview}>Refresh fee</button> :
                     <button className="primary" disabled={!!busy || !approved} onClick={submitReview}>Approve and submit</button>}
                 {!plan.replacesTransactionHash && <button className="text-button compact-action" disabled={!!busy} onClick={cancelReview}>
@@ -432,11 +481,11 @@ export default function GenerationRecovery({ controller, initialSources, connect
               {review && hasRecoveryEvidence(record) && <button className="text-button compact-action" disabled={!!busy} onClick={checkStatus}>Check previous transaction</button>}
               {canReplace && <details className="disclosure"><summary>Transaction options</summary>
                 <button className="secondary" disabled={!!busy} onClick={() => unlocked ? prepare(plan.action, true) : askUnlock('transaction')}>
-                  {unlocked ? 'Review higher-fee replacement' : 'Unlock to review a higher-fee replacement'}
+                  {unlocked ? 'Review higher-fee replacement' : 'Use recovery file to review a higher-fee replacement'}
                 </button>
               </details>}
             </>}
-            {terminal && <button className="primary" disabled={!!busy} onClick={showAccount}>Back to account</button>}
+            {terminal && <button className="primary" disabled={!!busy} onClick={plan.action === 'deploy' && record.executionSucceeded && amount ? () => unlocked ? (go('withdraw'), checkBalance()) : askUnlock('withdraw') : showAccount}>{plan.action === 'deploy' && record.executionSucceeded && amount ? 'Continue withdrawal' : 'Back to account'}</button>}
           </>}
           {view === 'settings' && <ConnectionSettings connections={connections} busy={!!busy} />}
         </section>

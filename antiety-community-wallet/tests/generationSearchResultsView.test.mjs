@@ -26,7 +26,7 @@ test('a paused search can resume and locked recovery requires unlocking it first
   const paused=render({...inventory,pauseReason:'USER'})
   assert.match(paused,/progress is saved/);assert.match(paused,/Continue search/)
   const locked=render(inventory,{unlocked:false})
-  assert.match(locked,/Unlock to continue/);assert.doesNotMatch(locked,/>Continue search<|>Check full range</)
+  assert.match(locked,/Use recovery file to continue/);assert.doesNotMatch(locked,/>Continue search<|>Check full range</)
   const busy=render(inventory,{busy:true})
   assert.equal((busy.match(/<button/g)||[]).length,(busy.match(/disabled=""/g)||[]).length)
 })

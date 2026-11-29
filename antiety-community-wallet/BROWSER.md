@@ -20,9 +20,9 @@ From the repository's `antiety-community-wallet` directory, run `npm ci` and the
 
 ## Recover funds
 
-1. Select your encrypted recovery file, enter its passphrase, and choose **Unlock Funds**. Use **Search options** to open a known receiving account by number and address.
+1. Select your encrypted recovery file, enter its passphrase, and choose **Find funds**. Use **Search options** to open a known receiving account by number and address.
 2. Select a receiving account, choose **Withdraw**, and select the asset. If a provider is unavailable, open **Connection settings** from the error or the header.
 3. Fund the account's recovery gas address with ETH if prompted. Review account activation if required, then review the withdrawal destination, amount and maximum network fee before approving.
-4. Reopen the same site in the same browser profile to continue. The wallet restores your saved transaction status and checks unresolved transactions against both providers. It only signs and broadcasts after you unlock the account and explicitly approve a review.
+4. Reopen the same site in the same browser profile to continue. The wallet restores your saved transaction status and checks unresolved transactions against both providers. It signs and broadcasts after you provide the recovery file and explicitly approve a review.
 
-Transaction records and search progress are kept in IndexedDB for this site and browser profile. Clearing the site's data, switching profiles, or moving to a different domain or port prevents that installation from reopening the saved history. Keep your original encrypted recovery file and passphrase. The wallet never uploads or keeps a browser copy of either, and it holds keys in memory only while unlocked. Connection settings, including any RPC API keys you enter, are stored in this browser.
+Transaction records and search progress are kept in IndexedDB for this site and browser profile. Clearing the site's data, switching profiles, or moving to a different domain or port prevents that installation from reopening the saved history. Keep your original encrypted recovery file and passphrase. The wallet never uploads or keeps a browser copy of either. Recovery keys stay in memory during the open wallet session. Connection settings, including any RPC API keys you enter, are stored in this browser.

@@ -66,7 +66,12 @@ function accountFixture({deployed=true,gas=10n,reserve=0n,checkError,prepareErro
     check:async({asset})=>{
       calls.push(['check',asset.kind])
       if(asset.kind==='erc20'&&checkError)throw Error(checkError)
-      return {deployed,safeBalance:0n,tokenBalance:asset.kind==='erc20'?1234567n:undefined,entryPointDeposit:reserve,recoveryBalance:gas}
+      return {deployed,safeBalance:checkError?100n:0n,tokenBalance:asset.kind==='erc20'?1234567n:undefined,entryPointDeposit:reserve,recoveryBalance:gas}
+    },
+    estimateWithdrawal:async input=>{
+      calls.push(['estimate',input])
+      return {activationFee:deployed?0n:50n,withdrawalFee:50n,recoveryBalance:gas,
+        shortfall:gas < 10n ? 10n-gas : 0n,requiresActivation:!deployed}
     },
     prepare:async input=>{
       calls.push(['prepare',input])
@@ -84,7 +89,7 @@ test('the opening view has a single recovery form and settings has its own scree
   const ui=await mount(t,{chainId:1,isUnlocked:()=>false,lock(){},list:async()=>[]})
   assert.equal(ui.title(),'Recover Your Antiety Assets')
   assert.equal(ui.document.querySelectorAll('input[type=file]').length,1)
-  assert.ok(ui.button('Unlock Funds').classList.contains('recovery-submit'))
+  assert.ok(ui.button('Find funds').classList.contains('recovery-submit'))
   assert.equal(ui.document.querySelector('#overview-heading').textContent,"What 'self-custodial' means?")
   const phrase=ui.document.querySelector('#generation-phrase')
   const toggle=phrase.parentElement.querySelector('button[aria-controls="generation-phrase"]')
@@ -129,6 +134,18 @@ test('search options explain private receiving addresses and let users switch to
   assert.equal(options.querySelector('#generation-account-address'),null)
 })
 
+test('saved accounts appear first with full addresses and verified balances',async t=>{
+  const saved={descriptor,status:'READY',plan:null}
+  const controller={chainId:1,isUnlocked:()=>false,lock(){},setRpc(){},list:async()=>[saved],
+    savedBalance:async()=>({safeBalance:100000000000000000n,tokenBalance:1234567n})}
+  const ui=await mount(t,controller)
+  assert.equal(ui.title(),'Saved receiving accounts')
+  assert.equal(ui.document.querySelector('.saved-accounts code').textContent,address)
+  assert.ok(ui.button('Copy receiving account address').querySelector('svg'))
+  assert.match(ui.document.querySelector('.saved-accounts').textContent,/0\.1 ETH.*1\.234567 USDT/)
+  assert.equal(ui.document.querySelector('.recovery-form-disclosure').open,false)
+})
+
 test('a USDT-only account moves from results to balances and then a withdrawal form',async t=>{
   const f=accountFixture(),ui=await mount(t,f.controller)
   assert.equal(ui.title(),'Find Assets')
@@ -146,32 +163,43 @@ test('a USDT-only account moves from results to balances and then a withdrawal f
   assert.deepEqual(f.calls,[['select',143],['check','erc20']])
 })
 
+test('the open recovery session remains active when the tab is hidden',async t=>{
+  const f=accountFixture(),ui=await mount(t,f.controller)
+  assert.equal(ui.button('Lock'),undefined)
+  Object.defineProperty(ui.document,'hidden',{value:true,configurable:true})
+  await act(async()=>ui.document.dispatchEvent(new ui.dom.window.Event('visibilitychange')))
+  assert.equal(f.controller.isUnlocked(),true)
+})
+
 test('the funding step shows the separate Ethereum gas address and refreshes its balance',async t=>{
   const f=accountFixture({gas:0n}),ui=await mount(t,f.controller),clipboard=[]
   Object.defineProperty(ui.dom.window.navigator,'clipboard',{value:{writeText:async value=>clipboard.push(value)}})
   await ui.click('Receiving account 144›')
-  assert.match(ui.document.body.textContent,/To withdraw, add ETH to the separate recovery gas address/)
   await ui.click('Withdraw')
-  assert.equal(ui.title(),'Add ETH for network fees')
+  await ui.input('generation-recipient',recipient)
+  await ui.input('generation-amount','1')
+  await ui.click('Review withdrawal')
+  assert.equal(ui.title(),'Withdrawal network fee')
   assert.equal(ui.document.querySelector('.reference code').textContent,recoveryOwner)
-  await ui.click('Copy')
+  await ui.click('Copy recovery gas address')
   assert.deepEqual(clipboard,[recoveryOwner])
   f.setGas(100n)
-  await ui.click('Check balance')
-  await ui.click('Continue to account')
-  assert.ok(ui.button('Withdraw'))
-  assert.equal(f.calls.some(([name])=>name==='prepare'),false)
+  await ui.click('Refresh balance')
+  assert.equal(ui.button('Refresh balance'),undefined)
+  await ui.click('Continue to withdrawal')
+  assert.equal(ui.title(),'Review Withdrawal')
+  assert.equal(f.calls.filter(([name])=>name==='prepare').length,1)
 })
 
 test('a fee shortfall sends the user to the gas address and preserves withdrawal entries',async t=>{
-  const f=accountFixture({prepareError:'RECOVERY_OWNER_NEEDS_GAS'}),ui=await mount(t,f.controller)
+  const f=accountFixture({gas:0n}),ui=await mount(t,f.controller)
   await ui.click('Receiving account 144›')
   await ui.click('Withdraw')
   await ui.input('generation-asset','erc20')
   await ui.input('generation-recipient',recipient)
   await ui.input('generation-amount','1.234567')
   await ui.click('Review withdrawal')
-  assert.equal(ui.title(),'Add ETH for network fees')
+  assert.equal(ui.title(),'Withdrawal network fee')
   await ui.click('‹ Back')
   assert.equal(ui.title(),'Withdraw')
   assert.equal(ui.document.querySelector('#generation-recipient').value,recipient)
@@ -217,8 +245,10 @@ test('an expired USDT review refreshes the same payment and requires explicit ap
 test('an inactive account needs activation before withdrawal',async t=>{
   const f=accountFixture({deployed:false}),ui=await mount(t,f.controller)
   await ui.click('Receiving account 144›')
-  assert.match(ui.document.body.textContent,/To withdraw, first activate this receiving account/)
   await ui.click('Withdraw')
+  await ui.input('generation-recipient',recipient)
+  await ui.input('generation-amount','1')
+  await ui.click('Review withdrawal')
   assert.equal(ui.title(),'Review Activation')
   assert.equal(f.calls.at(-1)[1].action,'deploy')
 })
@@ -249,8 +279,23 @@ for(const online of [true,false])test(`the page reopens pending transaction evid
   assert.equal(ui.document.querySelector(`[title="${reference}"]`).title,reference)
   assert.ok(ui.button(online?'Back to account':'Retry'))
   if(!online){
-    assert.match(ui.document.querySelector('[role=alert]').textContent,/Could not reach both blockchain sources/)
+    assert.match(ui.document.querySelector('[role=alert]').textContent,/You are using public web3 RPC endpoints/)
     assert.ok(ui.button('Connection settings'))
     assert.equal(ui.button('Check status'),undefined)
   }
+})
+
+test('finalized transactions leave the account list and account screen accessible',async t=>{
+  const plan={chainId:1,action:'withdraw',recipient,recoveryOwner,asset:native,
+    amountAtomic:'1000000000000000000',maximumFeeAtomic:'1000000000000000',createdAt:1}
+  const completed={descriptor,plan,status:'FINALIZED',transactionHash:reference,executionSucceeded:true}
+  const controller={chainId:1,isUnlocked:()=>false,lock(){},list:async()=>[completed],setRpc(){},
+    openSaved:async()=>completed,
+    check:async()=>({deployed:true,safeBalance:0n,tokenBalance:0n,entryPointDeposit:0n,recoveryBalance:0n})}
+  const ui=await mount(t,controller)
+  assert.equal(ui.title(),'Saved receiving accounts')
+  await ui.click('Receiving account 144›')
+  assert.equal(ui.title(),'Receiving Account')
+  await ui.click('View last transaction')
+  assert.equal(ui.title(),'Transaction finalized')
 })

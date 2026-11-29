@@ -32,9 +32,12 @@ export async function verifyRecoveryActivation({rpc,execution,descriptor,state,p
   require(results[0]===results[1],'RPC_DISAGREEMENT')
   await verifySnapshot(rpc,state)
 }
-export async function estimateRecoveryActivation({rpc,execution,descriptor,state}){
+export async function estimateRecoveryActivation({rpc,execution,descriptor,state,fundingEstimate=false}){
   const call=activationCall(execution,descriptor,state)
-  const estimates=await Promise.all([0,1].map(source=>rpc.read(source,'eth_estimateGas',[call,hex(state.blockNumber)])))
+  // Funding guidance can be calculated before the recovery address has ETH.
+  // The override is used only for this read and never for transaction review or submission.
+  const params=[call,hex(state.blockNumber),...(fundingEstimate?[{[descriptor.recoveryOwner]:{balance:'0xde0b6b3a7640000'}}]:[])]
+  const estimates=await Promise.all([0,1].map(source=>rpc.read(source,'eth_estimateGas',params)))
   require(estimates.every(value=>quantity(value)&&BigInt(value)>=21000n&&BigInt(value)<=cap),'RECOVERY_ACTIVATION_GAS_INVALID')
   const maximum=estimates.map(BigInt).reduce((a,b)=>a>b?a:b),padded=(maximum*125n+99n)/100n
   const gasLimit=(padded<1000000n?1000000n:padded).toString()

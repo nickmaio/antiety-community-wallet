@@ -8,6 +8,7 @@ import {createRecoveryJournal} from './journal.js'
 import {validateRecoveryRpcUrls} from './rpc.js'
 import {normalizeRecoveryCooldown,DEFAULT_RECOVERY_COOLDOWN_MS} from './connectionSettings.js'
 import {createRecoveryRpcTransport} from '../shared/wallet/recoveryRpc.js'
+import {recoverySelectedAsset} from './networkPresentation.js'
 
 const fail=code=>{throw new Error('GENERATION_RECOVERY_'+code)}
 const entry=new Interface(['function balanceOf(address) view returns(uint256)'])
@@ -29,10 +30,9 @@ export function createGenerationRecoveryController({journal=null,codec=null,netw
   scanJournal ||= createGenerationPagedScanJournal({chainId:profile.chainId})
   readerFactory ||= (urls,options={})=>createGenerationRecoveryReader(urls,{network,inventoryMode:true,...options})
   let scanCooldownMs=DEFAULT_RECOVERY_COOLDOWN_MS
-  let root=null,descriptor=null,inventory=null,selected=null,urls=null,epoch=0,started=0,timer=null,scanning=null
-  const rootActive=()=>!!root&&now()>=started&&now()-started<300000
-  function expireRoot(){clearTimeout(timer);timer=null;if(root)root.fill(0);root=null;selected?.lock()}
-  function lock(){epoch++;clearTimeout(timer);timer=null;scanning?.abort();if(root)root.fill(0);root=null;selected?.lock()}
+  let root=null,descriptor=null,inventory=null,selected=null,urls=null,epoch=0,scanning=null
+  const rootActive=()=>!!root
+  function lock(){epoch++;scanning?.abort();if(root)root.fill(0);root=null;selected?.lock()}
   function setRpc(value){urls=[...validateRecoveryRpcUrls(value)];selected?.setRpc(urls)}
   function setScanCooldown(value){scanCooldownMs=normalizeRecoveryCooldown(value)}
   const sources=()=>{if(!urls)fail('SOURCES_REQUIRED');return urls}
@@ -46,7 +46,7 @@ export function createGenerationRecoveryController({journal=null,codec=null,netw
       descriptor=profile.normalizeDescriptor(restored.descriptor)
       profile=adapter.profileFor(descriptor)
       inventory=priorInventory?.generationId===descriptor.generationId?priorInventory:null
-      root=restored.root;restored.root=null;started=now();timer=setTimeout(expireRoot,300000);timer.unref?.()
+      root=restored.root;restored.root=null
       return descriptor
     }finally{restored?.root?.fill(0)}
   }
@@ -55,15 +55,27 @@ export function createGenerationRecoveryController({journal=null,codec=null,netw
     if(!rootActive())fail('SESSION_LOCKED')
     if(scanning)fail('BUSY')
     const token=epoch,abort=new AbortController();scanning=abort;pauseSearch=false;let readOnly=false,lastVerified=null,lastSaved=null
+    const savedSlots=new Set()
     const check=()=>{
-      if(root&&!rootActive())expireRoot()
       if(token!==epoch||(!readOnly&&!rootActive()))fail('SESSION_LOCKED')
     }
     try{
       const result=await discoverGenerationAccounts({root,descriptor,reader:readerFactory(sources(),{requestCooldownMs:scanCooldownMs}),now,
         onProgress:value=>{check();lastVerified=value;onProgress(value)},onSavedProgress:value=>{check();lastSaved=value},
         signal:abort.signal,assertStillActive:check,search,journal:scanJournal,pauseRequested:()=>pauseSearch,profile,
-        timeoutMs:1800000,onPrepared:()=>{readOnly=true}})
+        timeoutMs:1800000,onPrepared:()=>{readOnly=true},onCheckpoint:async accounts=>{
+          for(const account of accounts){
+            if(savedSlots.has(account.slot))continue
+            check()
+            const value=generationAccountDescriptor(descriptor,account)
+            await journal.withRecord(value.safeAddress,async({record,save})=>{
+              check()
+              if(record&&execution.descriptorDigest(record.descriptor)!==execution.descriptorDigest(value))fail('ACCOUNT_MISMATCH')
+              if(!record)await save({version:1,descriptor:value,plan:null,status:'READY'})
+            })
+            check();savedSlots.add(account.slot)
+          }
+        }})
       check();inventory=result;return result
     }catch(error){
       if(token===epoch){
@@ -167,13 +179,15 @@ export function createGenerationRecoveryController({journal=null,codec=null,netw
     finally{derived?.privateKey.fill(0)}
   }
   async function openSaved(address){
-    lock()
     const token=epoch,record=await journal.read(address)
     if(token!==epoch)fail('SESSION_LOCKED')
     if(!record)fail('SAVED_RECORD_REQUIRED')
+    if(rootActive()&&JSON.stringify(record.descriptor.generation)===JSON.stringify(descriptor))return resumeAccount(address)
+    lock()
+    const savedToken=epoch
     const next=openController(record.descriptor)
     const saved=await next.openSaved(address)
-    if(token!==epoch)fail('SESSION_LOCKED')
+    if(savedToken!==epoch)fail('SESSION_LOCKED')
     if(urls)next.setRpc(urls)
     descriptor=profile.normalizeDescriptor(saved.descriptor.generation)
     profile=adapter.profileFor(descriptor);inventory=null;selected=next
@@ -186,7 +200,9 @@ export function createGenerationRecoveryController({journal=null,codec=null,netw
     descriptor:()=>descriptor,inventory:()=>inventory,
     isUnlocked:()=>rootActive()&&(!selected||selected.isUnlocked()),
     read:()=>current().read(),check:options=>current().check(options),prepare:async input=>unlocked().prepare(input),
+    estimateWithdrawal:input=>unlocked().estimateWithdrawal(input),
+    savedBalance:async row=>accountRpc(sources()).state(row.descriptor,{asset:recoverySelectedAsset(1,'erc20')}),
     cancelReview:()=>current().cancelReview(),reconcile:()=>current().reconcile(),
-    submit:async(hash,approved)=>{try{return await unlocked().submit(hash,approved)}finally{lock()}},
+    submit:async(hash,approved)=>unlocked().submit(hash,approved),
   }
 }

@@ -1,12 +1,20 @@
 'use strict'
 
-const {app, BrowserWindow, protocol, session, Menu} = require('electron')
+const {app, BrowserWindow, protocol, session, Menu, shell} = require('electron')
 const {join} = require('node:path')
 const {readFile} = require('node:fs/promises')
 
 const home = 'antiety-wallet://community/index.html'
 const partition = 'persist:antiety-community-wallet'
 const wallet = join(__dirname, 'wallet')
+const providerUrls = new Set([
+  'https://dashboard.alchemy.com/signup',
+  'https://drpc.org/login',
+  'https://dashboard.blockpi.io/',
+  'https://dashboard.quicknode.com/signup',
+  'https://www.ankr.com/rpc/',
+  'https://developer.metamask.io/',
+])
 
 protocol.registerSchemesAsPrivileged([{
   scheme: 'antiety-wallet',
@@ -77,7 +85,10 @@ function createWalletWindow({show = true} = {}) {
       devTools: false,
     },
   })
-  window.webContents.setWindowOpenHandler(() => ({action: 'deny'}))
+  window.webContents.setWindowOpenHandler(({url}) => {
+    if (providerUrls.has(url)) void shell.openExternal(url).catch(() => {})
+    return {action: 'deny'}
+  })
   window.webContents.on('will-navigate', event => event.preventDefault())
   window.webContents.on('will-redirect', event => event.preventDefault())
   if (show) window.once('ready-to-show', () => window.show())

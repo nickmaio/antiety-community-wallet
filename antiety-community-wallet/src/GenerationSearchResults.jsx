@@ -26,7 +26,7 @@ export default function GenerationSearchResults({inventory,progress,unlocked,bus
   const found=progress?.scannedSlots===0&&inventory?inventory:(progress??inventory)
   if(!found)return <>
     <p className="muted">Continue the search to find your ETH and USDT.</p>
-    {!retrying&&<button className="primary" disabled={busy} onClick={unlocked?onContinue:onUnlock}>{unlocked?'Continue search':'Unlock to continue'}</button>}
+    {!retrying&&<button className="primary" disabled={busy} onClick={unlocked?onContinue:onUnlock}>{unlocked?'Continue search':'Use recovery file to continue'}</button>}
   </>
   const partial=!!progress||inventory.coverage==='PARTIAL'
   const waiting=!!progress&&!found.scannedSlots
@@ -44,8 +44,8 @@ export default function GenerationSearchResults({inventory,progress,unlocked,bus
         {inventory.lastKnown&&<p className="muted">Last verified results{inventory.snapshot?.blockNumber!=null?' at block '+inventory.snapshot.blockNumber.toLocaleString('en-US'):''}</p>}
         {partial&&<p className="muted">{pauseReasons[inventory.pauseReason]??'Search paused. Your progress is saved here.'}</p>}
         {partial&&!retrying&&!inventory.requiresFreshSearch&&<button className={accounts.length?'secondary':'primary'} disabled={busy}
-          onClick={unlocked?onContinue:onUnlock}>{unlocked?'Continue search':'Unlock to continue'}</button>}
-        {partial&&inventory.requiresFreshSearch&&<button className="secondary" disabled={busy} onClick={unlocked?()=>setConfirmRestart(true):onUnlock}>{unlocked?'Start a fresh search':'Unlock to search again'}</button>}
+          onClick={unlocked?onContinue:onUnlock}>{unlocked?'Continue search':'Use recovery file to continue'}</button>}
+        {partial&&inventory.requiresFreshSearch&&<button className="secondary" disabled={busy} onClick={unlocked?()=>setConfirmRestart(true):onUnlock}>{unlocked?'Start a fresh search':'Use recovery file to search again'}</button>}
       </>}
     </section>
     {accounts.length>0&&<section className="section">

@@ -185,7 +185,7 @@ export function createGenerationRecoveryReader(urls,{fetchImpl=globalThis.fetch,
  * the gap even at zero balance. Failed/unknown reads never advance the checkpoint.
  */
 export async function discoverGenerationAccounts({root,descriptor,reader,onProgress=()=>{},assertStillActive=()=>{},signal,
-  timeoutMs=300000,now=Date.now,search={},journal=null,pauseRequested=()=>false,profile:activeProfile=profile,onPrepared=()=>{},onSavedProgress=()=>{}}){
+  timeoutMs=300000,now=Date.now,search={},journal=null,pauseRequested=()=>false,profile:activeProfile=profile,onPrepared=()=>{},onSavedProgress=()=>{},onCheckpoint=async()=>{}}){
   descriptor=activeProfile.normalizeDescriptor(descriptor)
   const token=descriptor.chainId===1,amountFields=['nativeAtomic','entryPointDepositAtomic',...(token?['tokenAtomic']:[])]
   const totalSlots=65536,pageSize=reader.pageSize??16
@@ -229,6 +229,7 @@ export async function discoverGenerationAccounts({root,descriptor,reader,onProgr
     state=state||{version:1,generationId:descriptor.generationId,totalSlots,scannedSlots:0,emptyRun:0,snapshot,
       accounts:[],nativeAtomic:'0',entryPointDepositAtomic:'0',...(token?{tokenAtomic:'0'}:{})}
     if(session&&(!prior||search.restart)){await session.save(state);check()}
+    if(state.accounts.length){await onCheckpoint(state.accounts);check()}
     const resumedAt=state.scannedSlots
     // An estimate counts senders, whereas slot zero is the default receiving account.
     // Continue always checks at least 100 further slots before another gap suggestion.
@@ -269,6 +270,7 @@ export async function discoverGenerationAccounts({root,descriptor,reader,onProgr
       // Authenticate the original block again before publishing or saving this page.
       if(await (reader.verifyBlock||reader.verifySnapshot)(snapshot,{signal:controller.signal})!==true)fail('SCAN_REORGED')
       check();if(session)await session.save(next);check();state=next
+      await onCheckpoint(state.accounts);check()
       onProgress({...summary(null),totalSlots});check()
       if(pauseRequested()){reason='USER';break}
       if(search.guided&&state.scannedSlots>=minimumChecked&&state.emptyRun>=100){reason='EMPTY_GAP';break}
